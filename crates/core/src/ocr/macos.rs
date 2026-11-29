@@ -31,9 +31,95 @@ pub fn supported_languages() -> Vec<String> {
     })
 }
 
+unsafe extern "C" {
+    fn st_recognize_text(
+        rgba: *const u8,
+        width: isize,
+        height: isize,
+        langs: *const std::ffi::c_char,
+    ) -> *mut std::ffi::c_char;
+    fn st_free(p: *mut std::ffi::c_char);
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum BridgeResult {
+    Lines(Vec<BridgeLine>),
+    Error { error: String },
+}
+
+#[derive(serde::Deserialize)]
+struct BridgeLine {
+    text: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
 pub fn recognize(img: &RgbaImage) -> Result<Vec<TextLine>, String> {
+    if let Some(result) = recognize_swift(img) {
+        return result;
+    }
     // Worker threads have no autorelease pool; without one Vision's autoreleased objects leak.
     autoreleasepool(|_| recognize_inner(img))
+}
+
+/// The Swift `RecognizeTextRequest` (macos_text.swift), which also reads vertical CJK text.
+/// `None` before macOS 15, where only `VNRecognizeTextRequest` exists.
+fn recognize_swift(img: &RgbaImage) -> Option<Result<Vec<TextLine>, String>> {
+    let (w, h) = img.dimensions();
+    let langs = std::ffi::CString::new(LANGUAGES.join(",")).expect("no NUL in tags");
+    let raw = unsafe {
+        st_recognize_text(
+            img.as_raw().as_ptr(),
+            w as isize,
+            h as isize,
+            langs.as_ptr(),
+        )
+    };
+    if raw.is_null() {
+        return None;
+    }
+    let json = unsafe { std::ffi::CStr::from_ptr(raw) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { st_free(raw) };
+    Some(match serde_json::from_str::<BridgeResult>(&json) {
+        Ok(BridgeResult::Lines(ls)) => Ok(ls
+            .into_iter()
+            .filter_map(|l| to_line(l.text, (l.x, l.y, l.w, l.h), w, h))
+            .collect()),
+        Ok(BridgeResult::Error { error }) => Err(format!("Vision OCR failed: {error}")),
+        Err(e) => Err(format!("Vision OCR returned bad data: {e}")),
+    })
+}
+
+/// `bbox` is Vision's normalized (x, y, w, h) with the origin bottom-left; the line gets top-left
+/// pixels, clamped to the image. `None` when the box is empty after clamping.
+fn to_line(
+    text: String,
+    (bx, by, bw, bh): (f64, f64, f64, f64),
+    w: u32,
+    h: u32,
+) -> Option<TextLine> {
+    let (fw, fh) = (w as f64, h as f64);
+    let x0 = (bx * fw).floor().clamp(0.0, fw);
+    let x1 = ((bx + bw) * fw).ceil().clamp(0.0, fw);
+    let y0 = ((1.0 - by - bh) * fh).floor().clamp(0.0, fh);
+    let y1 = ((1.0 - by) * fh).ceil().clamp(0.0, fh);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    Some(TextLine {
+        text,
+        bbox: PhysicalRect {
+            x: x0 as u32,
+            y: y0 as u32,
+            width: (x1 - x0) as u32,
+            height: (y1 - y0) as u32,
+        },
+    })
 }
 
 fn recognize_inner(img: &RgbaImage) -> Result<Vec<TextLine>, String> {
@@ -69,27 +155,9 @@ fn recognize_inner(img: &RgbaImage) -> Result<Vec<TextLine>, String> {
         let Some(best) = obs.topCandidates(1).firstObject() else {
             continue;
         };
-        // Vision: normalized, origin bottom-left. Convert to top-left pixels, clamped.
         let b = unsafe { obs.boundingBox() };
-        let (fw, fh) = (w as f64, h as f64);
-        let x0 = (b.origin.x * fw).floor().clamp(0.0, fw);
-        let x1 = ((b.origin.x + b.size.width) * fw).ceil().clamp(0.0, fw);
-        let y0 = ((1.0 - b.origin.y - b.size.height) * fh)
-            .floor()
-            .clamp(0.0, fh);
-        let y1 = ((1.0 - b.origin.y) * fh).ceil().clamp(0.0, fh);
-        if x1 <= x0 || y1 <= y0 {
-            continue;
-        }
-        lines.push(TextLine {
-            text: best.string().to_string(),
-            bbox: PhysicalRect {
-                x: x0 as u32,
-                y: y0 as u32,
-                width: (x1 - x0) as u32,
-                height: (y1 - y0) as u32,
-            },
-        });
+        let bbox = (b.origin.x, b.origin.y, b.size.width, b.size.height);
+        lines.extend(to_line(best.string().to_string(), bbox, w, h));
     }
     Ok(lines)
 }

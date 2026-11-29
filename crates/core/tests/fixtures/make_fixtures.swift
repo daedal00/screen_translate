@@ -36,3 +36,33 @@ for f in fixtures {
     let png = rep.representation(using: .png, properties: [:])!
     try! png.write(to: URL(fileURLWithPath: "\(outDir)/\(f.name).png"))
 }
+
+// Vertical Japanese (tategaki): one glyph per row, columns read right to left.
+let vertical: (name: String, font: String, columns: [String]) =
+    ("ja_vertical", "Hiragino Sans", ["今日の料理", "簡単です"])
+do {
+    guard let font = NSFont(name: vertical.font, size: size) else { fatalError("missing font \(vertical.font)") }
+    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
+    let step = ceil(size * 1.2)
+    let colW = ceil(size * 1.8)
+    let rows = vertical.columns.map { $0.count }.max()!
+    let width = Int(colW * CGFloat(vertical.columns.count) + pad * 2)
+    let height = Int(step * CGFloat(rows) + pad * 2)
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    NSColor.white.setFill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+    for (c, column) in vertical.columns.enumerated() {
+        let x = CGFloat(width) - pad - colW * CGFloat(c + 1) + (colW - size) / 2
+        for (r, ch) in column.enumerated() {
+            let y = CGFloat(height) - pad - step * CGFloat(r + 1)
+            (String(ch) as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
+        }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    let png = rep.representation(using: .png, properties: [:])!
+    try! png.write(to: URL(fileURLWithPath: "\(outDir)/\(vertical.name).png"))
+}

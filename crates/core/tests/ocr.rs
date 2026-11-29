@@ -133,6 +133,22 @@ mod platform {
         );
     }
 
+    /// Vertical Japanese (thumbnails, manga, captions): VNRecognizeTextRequest returns nothing for it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn japanese_vertical() {
+        check("ja_vertical", "ja", &["今日の料理", "簡単です"]);
+        let path = format!(
+            "{}/tests/fixtures/ja_vertical.png",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let lines = recognize(&image::open(path).unwrap().to_rgba8()).unwrap();
+        assert!(
+            lines.iter().all(|l| l.bbox.height > l.bbox.width),
+            "columns should be tall: {lines:?}"
+        );
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_has_all_languages() {

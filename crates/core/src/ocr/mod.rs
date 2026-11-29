@@ -51,6 +51,21 @@ impl LiveRecognizer {
     }
 }
 
+/// Line text from OCR words: no space where both neighbouring glyphs are CJK (Windows.Media.Ocr
+/// returns Japanese as one word per glyph or short run), one space elsewhere.
+pub fn join_words(words: &[&str]) -> String {
+    let mut out = String::new();
+    for w in words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
+        let joins = out.chars().next_back().is_some_and(crate::live::is_cjk)
+            && w.chars().next().is_some_and(crate::live::is_cjk);
+        if !out.is_empty() && !joins {
+            out.push(' ');
+        }
+        out.push_str(w);
+    }
+    out
+}
+
 /// How many chars of `text` belong to the scripts expected for OCR language `lang` (BCP-47).
 /// Used to pick between per-language engines that each return something for the same image.
 #[cfg_attr(not(windows), allow(dead_code))]

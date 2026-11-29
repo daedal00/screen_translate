@@ -102,7 +102,7 @@ const LIVE_PADDING_PX: f64 = 4.0;
 
 /// Kana, han, hangul, CJK punctuation and full-width forms: one em per glyph, and a line may break
 /// anywhere between them (see `split_translation` for the punctuation that may not start a line).
-fn is_cjk(c: char) -> bool {
+pub(crate) fn is_cjk(c: char) -> bool {
     matches!(c,
         '\u{1100}'..='\u{11FF}' | '\u{3000}'..='\u{30FF}' | '\u{3130}'..='\u{318F}'
         | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}' | '\u{FF00}'..='\u{FFEF}')

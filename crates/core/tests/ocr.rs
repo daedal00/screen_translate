@@ -1,6 +1,6 @@
 use image::{Rgba, RgbaImage};
 use screen_translate_core::capture::PhysicalRect;
-use screen_translate_core::ocr::{TextLine, join_lines, language_available, recognize};
+use screen_translate_core::ocr::{TextLine, join_lines, join_words, language_available, recognize};
 
 fn line(text: &str) -> TextLine {
     TextLine {
@@ -40,6 +40,31 @@ fn join_lines_empty_input() {
 #[test]
 fn join_lines_keeps_inner_spaces() {
     assert_eq!(join_lines(&[line(" hello  world ")]), "hello  world");
+}
+
+/// Windows.Media.Ocr returns Japanese as one "word" per glyph or short run; line text must not
+/// put spaces between them.
+#[test]
+fn join_words_has_no_space_between_cjk_words() {
+    assert_eq!(
+        join_words(&["今", "日", "は", "天気", "です"]),
+        "今日は天気です"
+    );
+}
+
+#[test]
+fn join_words_spaces_latin_words_and_cjk_latin_boundaries_keep_one() {
+    assert_eq!(join_words(&["Hello", "world"]), "Hello world");
+    assert_eq!(
+        join_words(&["{filename}", "を", "開け", "ません"]),
+        "{filename} を開けません"
+    );
+    assert_eq!(join_words(&["HP", "が", "50", "回復"]), "HP が 50 回復");
+}
+
+#[test]
+fn join_words_empty() {
+    assert_eq!(join_words(&[]), "");
 }
 
 // ---- Platform OCR tests (macOS: Apple Vision, Windows: Windows.Media.Ocr) ----

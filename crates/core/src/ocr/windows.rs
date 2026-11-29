@@ -187,7 +187,9 @@ fn to_lines(
     let mut lines = Vec::new();
     for line in result.Lines().map_err(err)? {
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, 0f32, 0f32);
+        let mut words = Vec::new();
         for word in line.Words().map_err(err)? {
+            words.push(word.Text().map_err(err)?.to_string());
             let r = word.BoundingRect().map_err(err)?;
             x0 = x0.min(r.X);
             y0 = y0.min(r.Y);
@@ -206,7 +208,7 @@ fn to_lines(
             continue;
         }
         lines.push(TextLine {
-            text: line.Text().map_err(err)?.to_string(),
+            text: super::join_words(&words.iter().map(String::as_str).collect::<Vec<_>>()),
             bbox: PhysicalRect {
                 x: x0 as u32,
                 y: y0 as u32,

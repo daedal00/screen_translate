@@ -713,6 +713,80 @@ async fn run_live_deepl_makes_one_request_per_fire_for_all_blocks() {
     assert_eq!(joined[2], "T:Goodbye");
 }
 
+fn two_columns_and_a_line(_: &RgbaImage) -> Result<Vec<TextLine>, String> {
+    let line = |text: &str, x, y, width, height| TextLine {
+        text: text.into(),
+        bbox: PhysicalRect {
+            x,
+            y,
+            width,
+            height,
+        },
+    };
+    Ok(vec![
+        line("左の列", 30, 4, 8, 40),
+        line("右の列", 40, 4, 8, 36),
+        line("Hello", 4, 54, 50, 8),
+    ])
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_live_draws_a_vertical_block_as_one_wrapped_box_over_its_columns() {
+    let server = deepl_server().await;
+    let (t, _calls, _d) = counting_translator(&server.uri(), Some("k:fx"));
+    let t = Arc::new(t);
+    let live = Arc::new(Live::default());
+    let session = live.start();
+    let updates: Arc<Mutex<Vec<Vec<OverlayLine>>>> = Default::default();
+    let u2 = updates.clone();
+    let updated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let up2 = updated.clone();
+    let l2 = live.clone();
+    let rt = tokio::runtime::Handle::current();
+    let h = std::thread::spawn(move || {
+        run_live(
+            &t,
+            &live,
+            session,
+            RECT,
+            TICK,
+            Duration::from_millis(1),
+            &rt,
+            || Ok(Some(frame())),
+            two_columns_and_a_line,
+            move |lines, _| {
+                u2.lock().unwrap().push(lines);
+                up2.store(true, std::sync::atomic::Ordering::SeqCst);
+            },
+        );
+    });
+    tokio::task::spawn_blocking(move || {
+        let t0 = Instant::now();
+        while !h.is_finished() {
+            assert!(t0.elapsed() < Duration::from_secs(10), "run_live hung");
+            if updated.load(std::sync::atomic::Ordering::SeqCst) {
+                l2.stop_with(|| {});
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    })
+    .await
+    .unwrap();
+
+    let ups = updates.lock().unwrap();
+    let lines = &ups[0];
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let v = lines
+        .iter()
+        .find(|l| l.wrap)
+        .expect("a wrapped vertical box");
+    // Columns read right to left; the box covers both columns (scale 1).
+    assert_eq!(v.text, "T:右の列 左の列");
+    assert_eq!((v.x, v.y, v.width, v.height), (30.0, 4.0, 18.0, 40.0));
+    let h = lines.iter().find(|l| !l.wrap).expect("the horizontal line");
+    assert_eq!(h.text, "T:Hello");
+}
+
 // ---- item 8: Live::error and backoff in run_live ----
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

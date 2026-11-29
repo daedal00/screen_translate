@@ -36,6 +36,7 @@ fn line(text: &str) -> OverlayLine {
         height: 10.0,
         text: text.into(),
         font_px: 10.0,
+        wrap: false,
     }
 }
 

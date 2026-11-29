@@ -13,6 +13,7 @@ fn line(x: f64, y: f64, text: &str) -> OverlayLine {
         height: 20.0,
         text: text.into(),
         font_px: 15.0,
+        wrap: false,
     }
 }
 
@@ -71,6 +72,21 @@ fn renders_lines_and_error_without_panic(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, _| LiveView::new());
     view.update(cx, |v, _| {
         v.set_lines(vec![line(10.0, 20.0, "Hello"), line(10.0, 50.0, "World")])
+    });
+    cx.run_until_parked();
+    // A vertical block's translation, wrapped in a tall narrow box.
+    view.update(cx, |v, _| {
+        v.set_lines(vec![OverlayLine {
+            width: 40.0,
+            height: 200.0,
+            font_px: 12.0,
+            wrap: true,
+            ..line(
+                10.0,
+                20.0,
+                "I really want you to make it. It will sell out in seconds!",
+            )
+        }])
     });
     cx.run_until_parked();
     view.update(cx, |v, _| v.set_error("oops".into()));

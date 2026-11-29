@@ -219,7 +219,8 @@ fn layout_scale_one_keeps_coordinates() {
             width: 100.0,
             height: 24.0,
             text: "hola".into(),
-            font_px: 18.0
+            font_px: 18.0,
+            wrap: false
         }]
     );
 }
@@ -299,4 +300,34 @@ fn gate_settle_zero_fires_on_first_frame_then_on_each_real_change() {
     assert!(!g.tick(cells(0)));
     assert!(g.tick(cells(1024)));
     assert!(!g.tick(cells(1024)));
+}
+
+#[test]
+fn wrapped_font_fills_a_tall_narrow_box_better_than_one_line() {
+    let text = "I really want you to make it. It will sell out in seconds!";
+    let (w, h): (f64, f64) = (60.0, 300.0);
+    let one_line = screen_translate_core::live::fit_font_px(text, w, h, 8.0);
+    let wrapped = screen_translate_core::live::fit_wrapped_font_px(text, w, h, 8.0);
+    assert!(wrapped > one_line * 2.0, "{wrapped} vs {one_line}");
+    // The wrapped text must still fit: ~0.55 em per Latin char, 1.25 line height.
+    let per_line = (w / (wrapped * 0.55)).floor();
+    let lines = (text.chars().count() as f64 / per_line).ceil();
+    assert!(
+        lines * wrapped * 1.25 <= h,
+        "{lines} lines at {wrapped}px overflow {h}px"
+    );
+}
+
+#[test]
+fn wrapped_font_never_goes_below_min_or_above_max() {
+    assert_eq!(
+        screen_translate_core::live::fit_wrapped_font_px(
+            "long text ".repeat(50).as_str(),
+            20.0,
+            20.0,
+            8.0
+        ),
+        8.0
+    );
+    assert!(screen_translate_core::live::fit_wrapped_font_px("短い", 400.0, 400.0, 8.0) <= 48.0);
 }

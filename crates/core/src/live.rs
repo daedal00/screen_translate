@@ -97,6 +97,9 @@ impl ChangeGate {
 /// Smallest font `layout` shrinks a long translation to before the box clips it.
 const LAYOUT_MIN_FONT_PX: f64 = 8.0;
 
+/// Line height of wrapped overlay text, in ems (LiveView uses the same).
+pub const WRAP_LINE_HEIGHT: f64 = 1.25;
+
 /// Horizontal padding LiveView adds on both sides of a line (2 px each).
 const LIVE_PADDING_PX: f64 = 4.0;
 
@@ -122,6 +125,24 @@ pub fn fit_font_px(text: &str, box_w: f64, box_h: f64, min_px: f64) -> f64 {
     min_px.max(height_size.min(box_w / em))
 }
 
+/// Largest font size (at most 48, at least `min_px`) at which `text`, wrapped to `box_w`, fits
+/// `box_h`. Widths are estimated as in `fit_font_px`, with 10% slack for word wrapping.
+pub fn fit_wrapped_font_px(text: &str, box_w: f64, box_h: f64, min_px: f64) -> f64 {
+    let em: f64 = text
+        .chars()
+        .map(|c| if is_cjk(c) { 1.0 } else { 0.55 })
+        .sum();
+    let mut f = 48.0;
+    while f > min_px {
+        let lines = (em * f / (box_w * 0.9)).ceil().max(1.0);
+        if lines * f * WRAP_LINE_HEIGHT <= box_h {
+            return f;
+        }
+        f -= 0.5;
+    }
+    min_px
+}
+
 /// Pause after `failures` consecutive failures: `base` doubling per failure, capped at `max`.
 pub fn backoff(failures: u32, base: Duration, max: Duration) -> Duration {
     if failures == 0 {
@@ -131,7 +152,7 @@ pub fn backoff(failures: u32, base: Duration, max: Duration) -> Duration {
 }
 
 /// A vertical (tategaki) column: several glyphs in a box clearly taller than wide.
-fn is_vertical(l: &TextLine) -> bool {
+pub fn is_vertical(l: &TextLine) -> bool {
     l.text.trim().chars().count() >= 2 && l.bbox.height as f64 > l.bbox.width as f64 * 1.5
 }
 
@@ -292,6 +313,8 @@ pub struct OverlayLine {
     pub height: f64,
     pub text: String,
     pub font_px: f64,
+    /// Wrap `text` inside the box (a vertical block's translation) instead of one line.
+    pub wrap: bool,
 }
 
 /// Convert physical line boxes to logical overlay lines, dropping blank translations.
@@ -315,7 +338,29 @@ pub fn layout(lines: &[(PhysicalRect, String)], scale: f64) -> Vec<OverlayLine> 
                     height,
                     LAYOUT_MIN_FONT_PX,
                 ),
+                wrap: false,
             }
         })
         .collect()
+}
+
+/// A block's whole translation, wrapped inside `r` (physical px). Used for vertical text, whose
+/// column boxes are too narrow for horizontal lines.
+pub fn layout_wrapped(r: PhysicalRect, text: &str, scale: f64) -> OverlayLine {
+    debug_assert!(scale > 0.0);
+    let (width, height) = (r.width as f64 / scale, r.height as f64 / scale);
+    OverlayLine {
+        x: r.x as f64 / scale,
+        y: r.y as f64 / scale,
+        width,
+        height,
+        text: text.to_owned(),
+        font_px: fit_wrapped_font_px(
+            text,
+            (width - LIVE_PADDING_PX).max(0.0),
+            height,
+            LAYOUT_MIN_FONT_PX,
+        ),
+        wrap: true,
+    }
 }

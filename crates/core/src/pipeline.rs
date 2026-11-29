@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
-use crate::capture::{self, LogicalRect};
+use crate::capture::{self, LogicalRect, PhysicalRect};
 use crate::live::{self, ChangeGate, Fingerprint, OverlayLine};
 use crate::manager::{self, ManagerState};
 use crate::ocr::{self, TextLine};
@@ -642,8 +642,26 @@ pub fn run_live(
     }
 }
 
+/// The smallest rect containing all of `rects` (at least one).
+fn union(rects: impl Iterator<Item = PhysicalRect>) -> PhysicalRect {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for r in rects {
+        x0 = x0.min(r.x);
+        y0 = y0.min(r.y);
+        x1 = x1.max(r.x + r.width);
+        y1 = y1.max(r.y + r.height);
+    }
+    PhysicalRect {
+        x: x0,
+        y: y0,
+        width: x1.saturating_sub(x0),
+        height: y1.saturating_sub(y0),
+    }
+}
+
 /// OCR `img`, group the lines into text blocks and translate each distinct block (DeepL: all in one
-/// request), then split every translation back across its block's lines. Blocks that fail are left out
+/// request), then split every translation back across its block's lines (a vertical block gets its whole
+/// translation wrapped over all its columns instead). Blocks that fail are left out
 /// and reported in `error`. `Ok(None)` when the session ended meanwhile.
 fn live_translate(
     translator: &Translator,
@@ -693,11 +711,24 @@ fn live_translate(
             }
         }
     }
+    // The image may be physical pixels where the rect is logical (retina), so derive the scale from both.
+    let scale = img.width() as f64 / rect.width;
     let mut pairs = Vec::new();
+    let mut wrapped = Vec::new();
     for b in &blocks {
         let Some(t) = translated.get(&block_text(b)) else {
             continue;
         };
+        if b.iter().any(|&i| live::is_vertical(&lines[i])) {
+            if !t.trim().is_empty() {
+                wrapped.push(live::layout_wrapped(
+                    union(b.iter().map(|&i| lines[i].bbox)),
+                    t,
+                    scale,
+                ));
+            }
+            continue;
+        }
         let lens: Vec<usize> = b
             .iter()
             .map(|&i| lines[i].text.trim().chars().count())
@@ -708,10 +739,10 @@ fn live_translate(
                 .map(|(&i, part)| (lines[i].bbox, part)),
         );
     }
-    // The image may be physical pixels where the rect is logical (retina), so derive the scale from both.
-    let scale = img.width() as f64 / rect.width;
+    let mut overlay = live::layout(&pairs, scale);
+    overlay.extend(wrapped);
     Ok(Some(Fire {
-        lines: live::layout(&pairs, scale),
+        lines: overlay,
         hits,
         misses,
         error,

@@ -130,9 +130,41 @@ pub fn backoff(failures: u32, base: Duration, max: Duration) -> Duration {
     base.saturating_mul(1 << (failures - 1).min(31)).min(max)
 }
 
+/// A vertical (tategaki) column: several glyphs in a box clearly taller than wide.
+fn is_vertical(l: &TextLine) -> bool {
+    l.text.trim().chars().count() >= 2 && l.bbox.height as f64 > l.bbox.width as f64 * 1.5
+}
+
+/// Orders a vertical block's lines by column, right to left, then top to bottom within a column.
+/// Lines whose centres are within half the narrowest column width share a column.
+fn sort_vertical(lines: &[TextLine], block: &mut [usize]) {
+    let cx = |i: usize| lines[i].bbox.x as f64 + lines[i].bbox.width as f64 / 2.0;
+    let w = block
+        .iter()
+        .filter(|&&i| is_vertical(&lines[i]))
+        .map(|&i| lines[i].bbox.width)
+        .min()
+        .unwrap_or(1) as f64;
+    block.sort_by(|&p, &q| cx(q).total_cmp(&cx(p)));
+    let mut col = 0;
+    let mut keyed: Vec<(usize, u32, usize)> = Vec::with_capacity(block.len());
+    for (n, &i) in block.iter().enumerate() {
+        if n > 0 && cx(block[n - 1]) - cx(i) > w / 2.0 {
+            col += 1;
+        }
+        keyed.push((col, lines[i].bbox.y, i));
+    }
+    keyed.sort();
+    for (slot, (_, _, i)) in block.iter_mut().zip(keyed) {
+        *slot = i;
+    }
+}
+
 /// Group OCR lines into text blocks (paragraphs, subtitles): a line joins the block of a line just
 /// above it when the gap is under 0.6 line heights and the two overlap horizontally or are left-aligned.
-/// Blocks come in reading order (by topmost line); indices within a block run top to bottom.
+/// Vertical columns join a neighbouring column of similar width whose top is aligned with theirs and
+/// that is under 0.6 column widths away, and a piece of their own column just above or below them. Blocks come in reading order (by topmost line); indices
+/// within a block run top to bottom, or by column right to left for vertical text.
 pub fn group_blocks(lines: &[TextLine]) -> Vec<Vec<usize>> {
     let mut order: Vec<usize> = (0..lines.len()).collect();
     order.sort_by_key(|&i| (lines[i].bbox.y, lines[i].bbox.x));
@@ -147,6 +179,32 @@ pub fn group_blocks(lines: &[TextLine]) -> Vec<Vec<usize>> {
     for (n, &b) in order.iter().enumerate() {
         for &a in &order[..n] {
             let (ra, rb) = (lines[a].bbox, lines[b].bbox);
+            let (va, vb) = (is_vertical(&lines[a]), is_vertical(&lines[b]));
+            if va || vb {
+                let (wa, wb) = (ra.width as f64, rb.width as f64);
+                // The column width: the narrower vertical line's.
+                let w = match (va, vb) {
+                    (true, true) => wa.min(wb),
+                    (true, false) => wa,
+                    _ => wb,
+                };
+                let x_gap =
+                    (ra.x.max(rb.x) as f64) - ((ra.x + ra.width).min(rb.x + rb.width) as f64);
+                // Side by side: neighbouring columns of similar width, tops aligned.
+                let beside = va
+                    && vb
+                    && wa.max(wb) < wa.min(wb) * 1.5
+                    && (ra.y as f64 - rb.y as f64).abs() <= w
+                    && x_gap < w * 0.6;
+                // Stacked: `b` continues `a`'s column (OCR splits a column around a number or symbol).
+                let y_gap = rb.y as f64 - (ra.y + ra.height) as f64;
+                let stacked = x_gap < 0.0 && y_gap < w * 0.8 && y_gap > -w && wa.max(wb) <= w * 3.0;
+                if beside || stacked {
+                    let (x, y) = (find(&mut root, a), find(&mut root, b));
+                    root[y] = x;
+                }
+                continue;
+            }
             let h = ra.height.min(rb.height) as f64;
             let gap = rb.y as f64 - (ra.y + ra.height) as f64;
             let overlap = ra.x < rb.x + rb.width && rb.x < ra.x + ra.width;
@@ -168,6 +226,11 @@ pub fn group_blocks(lines: &[TextLine]) -> Vec<Vec<usize>> {
             blocks.len() - 1
         });
         blocks[k].push(i);
+    }
+    for b in blocks.iter_mut() {
+        if b.iter().any(|&i| is_vertical(&lines[i])) {
+            sort_vertical(lines, b);
+        }
     }
     blocks
 }

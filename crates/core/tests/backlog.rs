@@ -95,6 +95,63 @@ fn group_empty_is_empty() {
     assert!(live::group_blocks(&[]).is_empty());
 }
 
+/// A vertical (tategaki) column: tall box, several glyphs.
+fn vtl(x: u32, y: u32, w: u32, h: u32) -> TextLine {
+    TextLine {
+        text: "縦書きの列".into(),
+        ..tl(x, y, w, h)
+    }
+}
+
+#[test]
+fn group_adjacent_vertical_columns_are_one_block_right_to_left() {
+    // Given left to right; vertical text reads right to left.
+    let lines = [vtl(100, 50, 40, 200), vtl(150, 50, 40, 160)];
+    assert_eq!(live::group_blocks(&lines), vec![vec![1, 0]]);
+}
+
+#[test]
+fn group_vertical_title_and_smaller_columns_are_separate() {
+    let lines = [
+        vtl(10, 20, 90, 200),
+        vtl(110, 20, 40, 220),
+        vtl(160, 20, 40, 200),
+    ];
+    assert_eq!(
+        sorted(live::group_blocks(&lines)),
+        vec![vec![0], vec![2, 1]]
+    );
+}
+
+#[test]
+fn group_vertical_column_continues_through_a_fragment_below_it() {
+    // One column OCR'd as three pieces: "たんぱく質が" / "20g" (a wide box) / "摂れる".
+    let lines = [
+        vtl(377, 19, 30, 179),
+        tl(355, 215, 69, 48),
+        vtl(377, 277, 28, 77),
+    ];
+    assert_eq!(live::group_blocks(&lines), vec![vec![0, 1, 2]]);
+}
+
+#[test]
+fn group_split_vertical_columns_read_each_column_top_to_bottom_right_to_left() {
+    // Left column (x 100) and right column (x 150), each OCR'd as two pieces.
+    let lines = [
+        vtl(100, 50, 40, 100),
+        vtl(100, 160, 40, 100),
+        vtl(150, 50, 40, 100),
+        vtl(150, 160, 40, 100),
+    ];
+    assert_eq!(live::group_blocks(&lines), vec![vec![2, 3, 0, 1]]);
+}
+
+#[test]
+fn group_distant_vertical_columns_are_separate() {
+    let lines = [vtl(100, 50, 40, 200), vtl(400, 50, 40, 200)];
+    assert_eq!(sorted(live::group_blocks(&lines)), vec![vec![0], vec![1]]);
+}
+
 // ---- item 4: split_translation ----
 
 #[test]

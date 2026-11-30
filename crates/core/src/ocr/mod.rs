@@ -4,6 +4,8 @@ use crate::capture::PhysicalRect;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(feature = "paddle-ocr")]
+pub mod paddle;
 #[cfg(target_os = "windows")]
 mod windows;
 

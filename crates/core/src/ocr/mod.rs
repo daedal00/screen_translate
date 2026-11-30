@@ -16,8 +16,45 @@ pub struct TextLine {
     pub bbox: PhysicalRect,
 }
 
+/// The bundled PaddleOCR engine (`<exe dir>/ocr`), loaded on first use; `None` when it is missing or
+/// fails to load, and the platform OCR is used instead.
+#[cfg(all(windows, feature = "paddle-ocr"))]
+fn paddle_engine() -> Option<&'static std::sync::Mutex<paddle::Paddle>> {
+    static ENGINE: std::sync::OnceLock<Option<std::sync::Mutex<paddle::Paddle>>> =
+        std::sync::OnceLock::new();
+    ENGINE
+        .get_or_init(|| {
+            let dir = std::env::current_exe().ok()?.parent()?.join("ocr");
+            match paddle::Paddle::load(&dir) {
+                Ok(p) => {
+                    log::info!("OCR: PaddleOCR from {}", dir.display());
+                    Some(std::sync::Mutex::new(p))
+                }
+                Err(e) => {
+                    log::warn!("OCR: {e}; using Windows OCR");
+                    None
+                }
+            }
+        })
+        .as_ref()
+}
+
+/// PaddleOCR's lines, or `None` (with the reason logged) to fall back to the platform OCR.
+#[cfg(all(windows, feature = "paddle-ocr"))]
+fn recognize_paddle(img: &RgbaImage) -> Option<Vec<TextLine>> {
+    let mut engine = paddle_engine()?.lock().unwrap_or_else(|e| e.into_inner());
+    engine
+        .recognize(img)
+        .inspect_err(|e| log::warn!("OCR: {e}; using Windows OCR"))
+        .ok()
+}
+
 /// Recognize text lines in the engine's reading order.
 pub fn recognize(img: &RgbaImage) -> Result<Vec<TextLine>, String> {
+    #[cfg(all(windows, feature = "paddle-ocr"))]
+    if let Some(lines) = recognize_paddle(img) {
+        return Ok(lines);
+    }
     #[cfg(target_os = "macos")]
     let result = macos::recognize(img);
     #[cfg(target_os = "windows")]
@@ -44,6 +81,10 @@ impl LiveRecognizer {
     pub fn recognize(&mut self, img: &RgbaImage) -> Result<Vec<TextLine>, String> {
         #[cfg(target_os = "windows")]
         {
+            #[cfg(feature = "paddle-ocr")]
+            if let Some(lines) = recognize_paddle(img) {
+                return Ok(lines);
+            }
             windows::recognize_hinted(img, &mut self.language)
         }
         #[cfg(not(target_os = "windows"))]

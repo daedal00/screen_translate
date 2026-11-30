@@ -1,7 +1,8 @@
 ; Per-user installer for Screen Translate. Mirrors the layout of the Tauri NSIS installer (v0.3.1) so the
 ; v0.3.1 updater (`setup.exe /P /UPDATE /R /ARGS ...`) upgrades in place: same INSTDIR, same HKCU keys,
 ; same exe name.
-;   makensis /DVERSION=<x.y.z> /DSRC=<path to the built exe> [/DOUTFILE=<installer path>] installer.nsi
+;   makensis /DVERSION=<x.y.z> /DSRC=<path to the built exe> /DOCR=<dir from packaging/fetch-ocr.sh win-x64>
+;     [/DOUTFILE=<installer path>] installer.nsi
 Unicode true
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
@@ -11,6 +12,9 @@ Unicode true
 !endif
 !ifndef SRC
   !error "pass /DSRC=<path to the release exe>"
+!endif
+!ifndef OCR
+  !error "pass /DOCR=<dir with the PaddleOCR files>"
 !endif
 !ifndef OUTFILE
   !define OUTFILE "Screen.Translate_${VERSION}_x64-setup.exe"
@@ -151,6 +155,12 @@ Section "Install"
   Call ReleaseExe
   SetOutPath "$INSTDIR"
   File "/oname=${EXE}" "${SRC}"
+  ; PaddleOCR (reads vertical CJK text); the app falls back to Windows OCR without it.
+  SetOutPath "$INSTDIR\ocr"
+  File "${OCR}\onnxruntime.dll"
+  File "${OCR}\PP-OCRv6_det_small.onnx"
+  File "${OCR}\PP-OCRv6_rec_small.onnx"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr HKCU "${PRODKEY}" "" "$INSTDIR"
@@ -214,6 +224,10 @@ Section "Uninstall"
   ${EndIf}
   Delete "$INSTDIR\${EXE}"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\ocr\onnxruntime.dll"
+  Delete "$INSTDIR\ocr\PP-OCRv6_det_small.onnx"
+  Delete "$INSTDIR\ocr\PP-OCRv6_rec_small.onnx"
+  RMDir "$INSTDIR\ocr"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"
   DeleteRegKey HKCU "${PRODKEY}"

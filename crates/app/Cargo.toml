@@ -38,6 +38,8 @@ embed-resource = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
+# PaddleOCR reads vertical CJK text, which Windows.Media.Ocr cannot (the installer ships its files).
+screen-translate-core = { path = "../core", features = ["paddle-ocr"] }
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }

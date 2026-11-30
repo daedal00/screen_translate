@@ -31,7 +31,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 packaging/macos/bundle.sh <version>  # universal .app, updater tarball and .dmg in target/bundle (macOS)
 ```
 
-On Windows, build with `cargo build --release -p screen-translate`, then make the installer with NSIS: `makensis /DVERSION=<version> /DSRC=%CD%\target\release\screen-translate.exe /DOUTFILE=%CD%\target\bundle\setup.exe packaging\windows\installer.nsi` (absolute paths: makensis resolves them from the script directory).
+**PaddleOCR (Windows):** Windows OCR can't read vertical Japanese/Chinese, so the Windows app reads text with PaddleOCR (PP-OCRv6 small, ONNX) and falls back to Windows OCR when its files are missing (for example in `cargo run`). The installer ships them in `ocr\` next to the exe; `packaging/fetch-ocr.sh win-x64|osx-arm64 DIR` downloads and checks them. To run the engine's tests with real models on macOS: `packaging/fetch-ocr.sh osx-arm64 /tmp/st-ocr && ST_PADDLE_MODELS=/tmp/st-ocr cargo test -p screen-translate-core --features paddle-ocr --test paddle`.
+
+On Windows, build with `cargo build --release -p screen-translate`, fetch the OCR files with `bash packaging/fetch-ocr.sh win-x64 target/ocr`, then make the installer with NSIS: `makensis /DVERSION=<version> /DSRC=%CD%\target\release\screen-translate.exe /DOCR=%CD%\target\ocr /DOUTFILE=%CD%\target\bundle\setup.exe packaging\windows\installer.nsi` (absolute paths: makensis resolves them from the script directory).
 
 Debug builds read a few environment variables for testing: `ST_SELFTEST`, `ST_LIVE_SELFTEST`, `ST_OPEN_SETTINGS` and `ST_UPDATE_*` (see the `crates/app/src` sources for what each does).
 
@@ -146,4 +148,4 @@ If you point the URL at a non-local server, the text you capture is sent to that
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The Windows installer also ships the PaddleOCR PP-OCRv6 models (Apache-2.0, PaddlePaddle; ONNX exports by RapidOCR) and ONNX Runtime (MIT, Microsoft).

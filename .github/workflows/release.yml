@@ -133,6 +133,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
+      - name: Fetch the PaddleOCR files
+        shell: bash
+        run: packaging/fetch-ocr.sh win-x64 target/ocr
       - name: Build the installer
         shell: pwsh
         run: |
@@ -146,7 +149,7 @@ jobs:
           $nsis = "${env:ProgramFiles(x86)}\NSIS"
           if (-not (Test-Path "$nsis\makensis.exe")) { choco install nsis -y --no-progress }
           New-Item -ItemType Directory -Force target\bundle | Out-Null
-          & "$nsis\makensis.exe" "/DVERSION=$env:VERSION" "/DSRC=$PWD\target\release\screen-translate.exe" "/DOUTFILE=$PWD\target\bundle\Screen.Translate_${env:VERSION}_x64-setup.exe" packaging\windows\installer.nsi
+          & "$nsis\makensis.exe" "/DVERSION=$env:VERSION" "/DSRC=$PWD\target\release\screen-translate.exe" "/DOCR=$PWD\target\ocr" "/DOUTFILE=$PWD\target\bundle\Screen.Translate_${env:VERSION}_x64-setup.exe" packaging\windows\installer.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Sign the installer
         shell: bash
